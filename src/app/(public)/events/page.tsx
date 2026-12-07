@@ -11,6 +11,10 @@ import type { Metadata } from "next";
 import type { Event } from "@/types";
 import { eventDayParts, formatEventDay } from "@/lib/event-dates";
 
+// Rebuild every hour so an event moves from upcoming to past soon after its
+// last day ends. Admin saves clear the page at once.
+export const revalidate = 3600;
+
 export const metadata: Metadata = {
   title: "Find Us",
   description:

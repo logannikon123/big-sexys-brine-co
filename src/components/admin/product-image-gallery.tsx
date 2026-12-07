@@ -34,6 +34,8 @@ import {
 import Image from "next/image";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { SHRINKABLE_TYPES } from "@/lib/shrink-image";
+import { uploadShrunkImage } from "@/lib/upload-image";
 
 export interface ProductImage {
   id: string; // temporary client-side id for new images, or db id for existing
@@ -202,18 +204,7 @@ export function ProductImageGallery({
         const file = files[i];
         setUploadProgress(Math.round(((i) / files.length) * 100));
 
-        const ext = file.name.split(".").pop();
-        const fileName = `products/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-
-        const { error: uploadError } = await supabase.storage
-          .from("images")
-          .upload(fileName, file);
-
-        if (uploadError) throw uploadError;
-
-        const {
-          data: { publicUrl },
-        } = supabase.storage.from("images").getPublicUrl(fileName);
+        const { publicUrl } = await uploadShrunkImage(supabase, file, "products");
 
         newImages.push({
           id: `${instanceId}-new-${Date.now()}-${i}`,
@@ -229,7 +220,7 @@ export function ProductImageGallery({
       toast.success(`${files.length} image(s) uploaded`);
     } catch (err) {
       console.error("Upload failed:", err);
-      toast.error("Failed to upload one or more images");
+      toast.error(err instanceof Error ? err.message : "Failed to upload one or more images");
     } finally {
       setUploading(false);
       setUploadProgress(0);
@@ -299,7 +290,7 @@ export function ProductImageGallery({
           )}
           <input
             type="file"
-            accept="image/*"
+            accept={SHRINKABLE_TYPES.join(",")}
             multiple
             onChange={handleUpload}
             className="hidden"
@@ -365,7 +356,7 @@ export function ProductImageGallery({
           </div>
           <input
             type="file"
-            accept="image/*"
+            accept={SHRINKABLE_TYPES.join(",")}
             multiple
             onChange={handleUpload}
             className="hidden"

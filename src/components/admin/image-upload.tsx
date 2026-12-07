@@ -2,8 +2,11 @@
 
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { SHRINKABLE_TYPES } from "@/lib/shrink-image";
+import { uploadShrunkImage } from "@/lib/upload-image";
 import { Upload, X } from "lucide-react";
 import Image from "next/image";
+import { toast } from "sonner";
 
 interface ImageUploadProps {
   value: string | null;
@@ -26,25 +29,15 @@ export function ImageUpload({
 
     setUploading(true);
     try {
-      const supabase = createClient();
-      const ext = file.name.split(".").pop();
-      const fileName = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-
-      const { error } = await supabase.storage
-        .from(bucket)
-        .upload(fileName, file);
-
-      if (error) throw error;
-
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from(bucket).getPublicUrl(fileName);
-
+      const { publicUrl } = await uploadShrunkImage(createClient(), file, folder, bucket);
       onChange(publicUrl);
     } catch (err) {
       console.error("Upload failed:", err);
+      toast.error(err instanceof Error ? err.message : "Upload failed");
     } finally {
       setUploading(false);
+      // Let the same file be picked again after an error.
+      e.target.value = "";
     }
   };
 
@@ -71,11 +64,11 @@ export function ImageUpload({
         <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-border p-8 transition-colors hover:border-muted-foreground">
           <Upload className="h-8 w-8 text-muted-foreground" />
           <span className="text-sm text-muted-foreground">
-            {uploading ? "Uploading..." : "Click to upload image"}
+            {uploading ? "Shrinking and uploading..." : "Click to upload image"}
           </span>
           <input
             type="file"
-            accept="image/*"
+            accept={SHRINKABLE_TYPES.join(",")}
             onChange={handleUpload}
             className="hidden"
             disabled={uploading}

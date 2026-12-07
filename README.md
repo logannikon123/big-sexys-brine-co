@@ -580,17 +580,17 @@ When a visitor loads a page like `/products`, here is what happens:
 sequenceDiagram
     participant Browser
     participant Vercel as Next.js Server (Vercel)
-    participant Cache as Next.js Cache (60s TTL)
+    participant Cache as Next.js Cache (1 day, cleared on save)
     participant DB as Supabase Database
 
     Browser->>Vercel: GET /products
     Vercel->>Cache: Check cache (tag: "products")
-    alt Cache HIT (less than 60 seconds old)
+    alt Cache HIT (saved, and not cleared since)
         Cache-->>Vercel: Return cached data
     else Cache MISS (stale or empty)
         Vercel->>DB: SELECT * FROM products ORDER BY sort_order
         DB-->>Vercel: Product rows + images
-        Vercel->>Cache: Store result (60s TTL)
+        Vercel->>Cache: Store result (1 day)
     end
     Vercel-->>Browser: Rendered HTML page
 ```
@@ -598,11 +598,14 @@ sequenceDiagram
 **How this works in the code:**
 
 1. The page component in `src/app/(public)/products/page.tsx` calls `getProducts()` from `src/lib/data.ts`
-2. `getProducts()` is wrapped in `unstable_cache` with a 60-second TTL (time-to-live) and tagged with `"products"` and `"product-images"`
-3. If the cache has fresh data, it returns instantly without hitting the database
-4. If the cache is empty or stale, it queries Supabase and stores the result
-5. If Supabase is not configured (`NEXT_PUBLIC_SUPABASE_URL` is empty), it falls back to the JSON files in `src/content/`
-6. The page is rendered as HTML on the server and sent to the browser
+2. `getProducts()` is wrapped in `unstable_cache`, saved for one day (`DATA_CACHE_SECONDS` in `src/lib/cache.ts`) and tagged with `"products"` and `"product-images"`
+3. If the cache has the data, it returns instantly without hitting the database
+4. If the cache is empty, it queries Supabase and stores the result. If the query fails, it throws instead of saving an empty list, so the site keeps the last good copy
+5. Admin saves, orders (stock changes) and the Clear All Cache button clear the tags, so changes show at once. The one-day timer only catches changes made straight in the Supabase dashboard
+6. The finished page is cached on Vercel's CDN too. Most pages rebuild once a day or when a tag is cleared; the home page rebuilds about once a minute (banner times) and the events page every hour (past events)
+7. Photos are resized by Vercel's image service, which keeps each resized copy for 31 days (`next.config.ts`). Every resize downloads the original from Supabase Storage and counts against the Supabase bandwidth limit, so the admin uploaders shrink photos before upload (`src/lib/upload-image.ts`)
+8. If Supabase is not configured (`NEXT_PUBLIC_SUPABASE_URL` is empty), it falls back to the JSON files in `src/content/`
+9. The page is rendered as HTML on the server and sent to the browser
 
 ### Admin CRUD Flow
 

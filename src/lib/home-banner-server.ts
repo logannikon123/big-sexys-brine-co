@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { unstable_cache } from "next/cache";
+import { DATA_CACHE_SECONDS, errorMessage } from "@/lib/cache";
 import {
   BANNER_EVENT_COLUMNS,
   HOME_BANNER_COLUMNS,
@@ -29,58 +30,61 @@ function one<T>(value: unknown): T | null {
 
 const _getHomeBannerUncached = async (): Promise<HomeBannerData | null> => {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return null;
-  try {
-    const supabase = getSupabase();
-    // The banner has two links to events, so each join names its column.
-    const [{ data: row, error: rowError }, { data: slideRows, error: slideError }] =
-      await Promise.all([
-        supabase
-          .from("home_banner")
-          .select(
-            `${HOME_BANNER_COLUMNS},
-            link_product:products!link_product_id(id, name, slug),
-            link_event:events!link_event_id(${BANNER_EVENT_COLUMNS}),
-            picked_event:events!event_section_event_id(${BANNER_EVENT_COLUMNS})`
-          )
-          .eq("id", 1)
-          .maybeSingle(),
-        supabase
-          .from("home_banner_slides")
-          .select("id, url, alt, caption, link_product_id, sort_order, product:products(id, name, slug)")
-          .order("sort_order")
-          .order("id"),
-      ]);
+  const supabase = getSupabase();
+  // The banner has two links to events, so each join names its column.
+  const [{ data: row, error: rowError }, { data: slideRows, error: slideError }] =
+    await Promise.all([
+      supabase
+        .from("home_banner")
+        .select(
+          `${HOME_BANNER_COLUMNS},
+          link_product:products!link_product_id(id, name, slug),
+          link_event:events!link_event_id(${BANNER_EVENT_COLUMNS}),
+          picked_event:events!event_section_event_id(${BANNER_EVENT_COLUMNS})`
+        )
+        .eq("id", 1)
+        .maybeSingle(),
+      supabase
+        .from("home_banner_slides")
+        .select("id, url, alt, caption, link_product_id, sort_order, product:products(id, name, slug)")
+        .order("sort_order")
+        .order("id"),
+    ]);
 
-    // Until the database update that adds these tables is applied, both
-    // reads fail. Show no banner.
-    if (rowError || slideError || !row) return null;
-
-    const { link_product, link_event, picked_event, ...settings } =
-      row as unknown as HomeBannerSettings & {
-        link_product: unknown;
-        link_event: unknown;
-        picked_event: unknown;
-      };
-
-    const slides = ((slideRows ?? []) as unknown as (HomeBannerSlide & {
-      product: unknown;
-    })[]).map((slide) => ({
-      ...slide,
-      product: one<BannerProduct>(slide.product),
-    }));
-
-    return {
-      settings: readBannerRow(settings),
-      slides,
-      linkProduct: one<BannerProduct>(link_product),
-      linkEvent: one<BannerEvent>(link_event),
-      pickedEvent: one<BannerEvent>(picked_event),
-    };
-  } catch {
-    // Supabase is down or sent something odd. The home page shows as usual.
-    return null;
+  // A failed read throws, so the cache keeps the last good banner instead of
+  // saving "no banner" (see getHomeBanner below).
+  if (rowError || slideError) {
+    throw new Error(`Couldn't read the home banner: ${(rowError ?? slideError)?.message}`);
   }
+  if (!row) return null;
+
+  const { link_product, link_event, picked_event, ...settings } =
+    row as unknown as HomeBannerSettings & {
+      link_product: unknown;
+      link_event: unknown;
+      picked_event: unknown;
+    };
+
+  const slides = ((slideRows ?? []) as unknown as (HomeBannerSlide & {
+    product: unknown;
+  })[]).map((slide) => ({
+    ...slide,
+    product: one<BannerProduct>(slide.product),
+  }));
+
+  return {
+    settings: readBannerRow(settings),
+    slides,
+    linkProduct: one<BannerProduct>(link_product),
+    linkEvent: one<BannerEvent>(link_event),
+    pickedEvent: one<BannerEvent>(picked_event),
+  };
 };
+
+const getHomeBannerCached = unstable_cache(_getHomeBannerUncached, ["home-banner"], {
+  tags: ["home-banner", "products", "events"],
+  revalidate: DATA_CACHE_SECONDS,
+});
 
 /**
  * The saved banner, or null when there is none or it can't be read. Saving
@@ -88,8 +92,15 @@ const _getHomeBannerUncached = async (): Promise<HomeBannerData | null> => {
  * change (a renamed product changes its link). Whether the banner shows right
  * now (on, dates, the next event) is worked out outside this cache, when the
  * page loads.
+ *
+ * If Supabase is down, this gives the last good banner, or null if there
+ * isn't one. The home page shows as usual either way.
  */
-export const getHomeBanner = unstable_cache(_getHomeBannerUncached, ["home-banner"], {
-  tags: ["home-banner", "products", "events"],
-  revalidate: 60,
-});
+export async function getHomeBanner(): Promise<HomeBannerData | null> {
+  try {
+    return await getHomeBannerCached();
+  } catch (error) {
+    console.error(errorMessage(error));
+    return null;
+  }
+}

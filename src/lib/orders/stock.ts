@@ -1,4 +1,5 @@
 import "server-only";
+import { revalidateTag } from "next/cache";
 import { alertOwner } from "@/lib/alerts";
 import { createServiceClient } from "@/lib/supabase/server";
 import { lowStockAlert, type ShortLine, type StockLevel } from "@/lib/stock";
@@ -49,7 +50,9 @@ export async function takeOrderStock(orderId: string, allowShort: boolean): Prom
     p_allow_short: allowShort,
   });
   if (error) throw new Error(`couldn't take the jars off the stock count: ${error.message}`);
-  return data as TakeResult;
+  const result = data as TakeResult;
+  if (result.status === "taken") clearProductCache();
+  return result;
 }
 
 /** Put an order's jars back on the counts. Throws if the database can't be reached. */
@@ -57,7 +60,23 @@ export async function returnOrderStock(orderId: string): Promise<ReturnResult> {
   const supabase = await createServiceClient();
   const { data, error } = await supabase.rpc("return_order_stock", { p_order_id: orderId });
   if (error) throw new Error(`couldn't put the jars back: ${error.message}`);
-  return data as ReturnResult;
+  const result = data as ReturnResult;
+  if (result.status === "returned") clearProductCache();
+  return result;
+}
+
+/**
+ * The product pages show "sold out" and "Only N left" from the saved product
+ * list (src/lib/data.ts), which is kept for a day. Clear it when a count
+ * changes so they show the new count on the next visit. Never throws: a
+ * cache problem must not fail an order.
+ */
+function clearProductCache() {
+  try {
+    revalidateTag("products", { expire: 0 });
+  } catch (error) {
+    console.error("Stock: couldn't clear the product cache:", errorText(error));
+  }
 }
 
 function orderUrl(orderId: string) {

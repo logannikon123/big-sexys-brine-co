@@ -1,5 +1,6 @@
 import type { Product, Event as EventType } from "@/types";
 import { toPlainText } from "@/lib/plain-text";
+import { cdnImageUrl } from "@/lib/image-url";
 
 interface JsonLdProps {
   data: Record<string, unknown>;
@@ -7,7 +8,7 @@ interface JsonLdProps {
 
 const SITE_URL = "https://bigsexysbrine.co";
 
-/** Supabase images are already full URLs; only local paths need the site prefix. */
+/** Full URLs stay as they are; paths on this site get the site prefix. */
 function absoluteUrl(path: string) {
   return /^https?:\/\//.test(path) ? path : `${SITE_URL}${path}`;
 }
@@ -77,7 +78,8 @@ export function ProductJsonLd({ product }: { product: Product }) {
         "@type": "Product",
         name: product.name,
         description: toPlainText(product.description),
-        image: absoluteUrl(product.image),
+        // A resized copy from Vercel's CDN, not the full-size original.
+        image: absoluteUrl(cdnImageUrl(product.image)),
         brand: {
           "@type": "Brand",
           name: "Big Sexy's Brine Co.",

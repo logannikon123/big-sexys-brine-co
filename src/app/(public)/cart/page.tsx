@@ -10,7 +10,10 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
-export const revalidate = 60;
+// Prices and stock shown here come from the saved product list, which admin
+// saves and orders clear at once. Checkout checks them again against the
+// database before it takes any money (src/lib/checkout/quote.ts).
+export const revalidate = 86400;
 
 export default async function CartPage() {
   const orderingAvailable = await getOrderingAvailable();
