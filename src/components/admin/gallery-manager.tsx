@@ -1,16 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
-import { createGalleryImage, deleteGalleryImage } from "@/app/admin/actions";
+import { Label } from "@/components/ui/label";
+import {
+  createGalleryImage,
+  deleteGalleryImage,
+  updateGalleryCaption,
+  updateGalleryOrder,
+} from "@/app/admin/actions";
+import { SortableList } from "@/components/admin/sortable-list";
+import { DeleteButton } from "@/components/admin/delete-button";
 import { createClient } from "@/lib/supabase/client";
 import { SHRINKABLE_TYPES } from "@/lib/shrink-image";
 import { uploadShrunkImage } from "@/lib/upload-image";
 import { toast } from "sonner";
-import { Upload, Trash2, X } from "lucide-react";
+import { Upload, X } from "lucide-react";
 import Image from "next/image";
 
 interface GalleryImage {
@@ -30,6 +38,12 @@ export function GalleryManager({ images }: GalleryManagerProps) {
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [manualUrl, setManualUrl] = useState("");
   const [manualAlt, setManualAlt] = useState("");
+  // Captions as typed, and as last saved, so leaving a box that didn't change
+  // saves nothing.
+  const [captions, setCaptions] = useState(() => new Map(images.map((i) => [i.id, i.alt ?? ""])));
+  const savedCaptions = useRef(new Map(images.map((i) => [i.id, i.alt ?? ""])));
+  // New photos go after the last one, even when the order has gaps.
+  const nextSortOrder = images.reduce((max, i) => Math.max(max, i.sort_order), -1) + 1;
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -46,7 +60,7 @@ export function GalleryManager({ images }: GalleryManagerProps) {
         await createGalleryImage({
           url: publicUrl,
           alt: file.name.replace(/\.[^.]+$/, ""),
-          sort_order: images.length + i,
+          sort_order: nextSortOrder + i,
         });
       }
 
@@ -66,7 +80,7 @@ export function GalleryManager({ images }: GalleryManagerProps) {
       await createGalleryImage({
         url: manualUrl,
         alt: manualAlt || null,
-        sort_order: images.length,
+        sort_order: nextSortOrder,
       });
       toast.success("Image added");
       setManualUrl("");
@@ -85,6 +99,29 @@ export function GalleryManager({ images }: GalleryManagerProps) {
       router.refresh();
     } catch {
       toast.error("Failed to delete image");
+    }
+  };
+
+  const saveCaption = async (id: number) => {
+    const original = images.find((i) => i.id === id)?.alt ?? "";
+    const caption = (captions.get(id) ?? original).trim();
+    if (caption === (savedCaptions.current.get(id) ?? original)) return;
+    try {
+      await updateGalleryCaption(id, caption);
+      savedCaptions.current.set(id, caption);
+      toast.success("Caption saved");
+    } catch {
+      toast.error("Couldn't save the caption. Try again.");
+    }
+  };
+
+  const handleReorder = async (items: { id: number; sort_order: number }[]) => {
+    try {
+      await updateGalleryOrder(items);
+      router.refresh();
+    } catch (err) {
+      toast.error("Couldn't save the new order. Try again.");
+      throw err;
     }
   };
 
@@ -140,6 +177,11 @@ export function GalleryManager({ images }: GalleryManagerProps) {
         </Card>
       )}
 
+      <p className="text-xs text-muted-foreground">
+        These photos show on the public Behind the Jars page, in this order. Drag the handle to
+        move a photo. Captions save when you click out of the box.
+      </p>
+
       {images.length === 0 ? (
         <div className="rounded-lg border-2 border-dashed border-border p-12 text-center">
           <p className="text-muted-foreground">
@@ -147,30 +189,40 @@ export function GalleryManager({ images }: GalleryManagerProps) {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-          {images.map((image) => (
-            <div key={image.id} className="group relative">
-              <Image
-                src={image.url}
-                alt={image.alt ?? "Gallery image"}
-                width={300}
-                height={300}
-                className="aspect-square rounded-md border border-border object-cover"
-              />
-              <button
-                onClick={() => handleDelete(image.id)}
-                className="absolute right-2 top-2 rounded-full bg-destructive p-1.5 text-white opacity-0 transition-opacity group-hover:opacity-100"
-              >
-                <Trash2 className="h-3 w-3" />
-              </button>
-              {image.alt && (
-                <p className="mt-1 truncate text-xs text-muted-foreground">
-                  {image.alt}
-                </p>
-              )}
-            </div>
-          ))}
-        </div>
+        <SortableList
+          // Start the list fresh when photos are added or removed.
+          key={images.map((i) => i.id).join(",")}
+          items={images}
+          onReorder={handleReorder}
+          renderItem={(image) => {
+            const position = images.findIndex((i) => i.id === image.id) + 1;
+            return (
+              <div className="flex items-center gap-3 py-2 pr-2">
+                <Image
+                  src={image.url}
+                  alt=""
+                  width={96}
+                  height={96}
+                  className="h-24 w-24 shrink-0 rounded-md border border-border object-cover"
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <Label htmlFor={`gallery-caption-${image.id}`}>Caption for photo {position}</Label>
+                  <Input
+                    id={`gallery-caption-${image.id}`}
+                    value={captions.get(image.id) ?? image.alt ?? ""}
+                    maxLength={200}
+                    placeholder="Say what's in the photo"
+                    onChange={(e) =>
+                      setCaptions((prev) => new Map(prev).set(image.id, e.target.value))
+                    }
+                    onBlur={() => saveCaption(image.id)}
+                  />
+                </div>
+                <DeleteButton itemName={`photo ${position}`} onDelete={() => handleDelete(image.id)} />
+              </div>
+            );
+          }}
+        />
       )}
     </div>
   );

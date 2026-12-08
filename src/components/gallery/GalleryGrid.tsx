@@ -9,7 +9,8 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 interface GalleryImage {
   src: string;
   alt: string;
-  category: string;
+  /** Optional label shown under the caption. */
+  category?: string;
 }
 
 interface GalleryGridProps {
@@ -49,15 +50,19 @@ export function GalleryGrid({ images }: GalleryGridProps) {
                 sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
               />
             </div>
-            <div className="p-3">
-              <p className="text-sm text-brand-cream/60">{img.alt}</p>
-              <Badge
-                variant="outline"
-                className="mt-1 text-xs border-brand-brown/20 text-brand-cream/40"
-              >
-                {img.category}
-              </Badge>
-            </div>
+            {(img.alt || img.category) && (
+              <div className="p-3">
+                {img.alt && <p className="text-sm text-brand-cream/60">{img.alt}</p>}
+                {img.category && (
+                  <Badge
+                    variant="outline"
+                    className="mt-1 text-xs border-brand-brown/20 text-brand-cream/40"
+                  >
+                    {img.category}
+                  </Badge>
+                )}
+              </div>
+            )}
           </button>
         ))}
       </div>
@@ -78,9 +83,11 @@ export function GalleryGrid({ images }: GalleryGridProps) {
               </div>
               <div className="p-4 text-center">
                 <p className="text-brand-cream/80">{selectedImage.alt}</p>
-                <Badge variant="outline" className="mt-2 text-xs border-brand-brown/20 text-brand-cream/40">
-                  {selectedImage.category}
-                </Badge>
+                {selectedImage.category && (
+                  <Badge variant="outline" className="mt-2 text-xs border-brand-brown/20 text-brand-cream/40">
+                    {selectedImage.category}
+                  </Badge>
+                )}
               </div>
 
               <button

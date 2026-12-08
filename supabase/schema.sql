@@ -97,7 +97,8 @@ CREATE TABLE IF NOT EXISTS class_info (
   max_students INTEGER NOT NULL DEFAULT 12
 );
 
--- Gallery images table
+-- Gallery images table. The public Behind the Jars page (/gallery) shows these
+-- rows in sort_order; admins edit them in Admin > Gallery.
 CREATE TABLE IF NOT EXISTS gallery_images (
   id SERIAL PRIMARY KEY,
   url TEXT NOT NULL,

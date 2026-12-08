@@ -286,6 +286,29 @@ export const getTestimonials = unstable_cache(
   { tags: ["testimonials"], revalidate: DATA_CACHE_SECONDS }
 );
 
+// Gallery (the Behind the Jars page shows the photos in Admin > Gallery)
+export interface GalleryPhoto {
+  url: string;
+  alt: string;
+}
+
+const _getGalleryPhotosUncached = async (): Promise<GalleryPhoto[]> => {
+  if (!useSupabase) return [];
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from("gallery_images")
+    .select("url, alt")
+    .order("sort_order")
+    .order("id");
+  if (error) throw new Error(`Couldn't read gallery photos: ${error.message}`);
+  return (data ?? []).map((row) => ({ url: row.url as string, alt: (row.alt as string | null) ?? "" }));
+};
+
+export const getGalleryPhotos = unstable_cache(_getGalleryPhotosUncached, ["gallery-photos"], {
+  tags: ["gallery"],
+  revalidate: DATA_CACHE_SECONDS,
+});
+
 // Store settings
 /** The store settings the public site needs. Anyone can read these. */
 export type PublicStoreSettings = Pick<
