@@ -2,6 +2,7 @@ import { Container } from "@/components/layout/Container";
 import { Badge } from "@/components/ui/badge";
 import { GalleryGrid } from "@/components/gallery/GalleryGrid";
 import type { Metadata } from "next";
+import { getGalleryPhotos } from "@/lib/data";
 
 export const metadata: Metadata = {
   title: "Behind the Jars",
@@ -14,19 +15,9 @@ export const metadata: Metadata = {
   },
 };
 
-const galleryImages = [
-  { src: "/images/gallery/jesse-with-jars.jpg", alt: "Jesse with a lineup of fresh jars", category: "Behind the Scenes" },
-  { src: "/images/gallery/jesse-escabeche.jpg", alt: "Jesse with escabeche and pepper jars", category: "Behind the Scenes" },
-  { src: "/images/gallery/kitchen-prep.jpg", alt: "Kitchen prep - fresh ingredients ready for brining", category: "Behind the Scenes" },
-  { src: "/images/gallery/pouring-brine.jpg", alt: "Pouring hot brine over fresh escabeche", category: "Process" },
-  { src: "/images/gallery/radish-process.jpg", alt: "Hands-on radish brining process", category: "Process" },
-  { src: "/images/gallery/radish-closeup.jpg", alt: "Fresh radish slices with peppers before sealing", category: "Products" },
-  { src: "/images/gallery/jar-lineup.jpg", alt: "Colorful lineup of pepper and garlic jars", category: "Products" },
-  { src: "/images/gallery/mixed-peppers-closeup.jpg", alt: "Mixed peppers close-up - serrano, fresno, habanero", category: "Products" },
-  { src: "/images/gallery/onions-garlic-overhead.jpg", alt: "Overhead shot of onion and garlic jars", category: "Products" },
-];
+export default async function GalleryPage() {
+  const photos = await getGalleryPhotos();
 
-export default function GalleryPage() {
   return (
     <section className="pt-28 pb-24">
       <Container>
@@ -43,7 +34,11 @@ export default function GalleryPage() {
           </p>
         </div>
 
-        <GalleryGrid images={galleryImages} />
+        {photos.length > 0 ? (
+          <GalleryGrid images={photos.map((p) => ({ src: p.url, alt: p.alt }))} />
+        ) : (
+          <p className="text-center text-brand-cream/60">New photos are on the way.</p>
+        )}
 
         <div className="mt-16 bg-card border border-brand-brown/20 rounded-xl p-8 sm:p-12 text-center">
           <h2 className="font-display text-2xl font-bold text-brand-cream mb-3">

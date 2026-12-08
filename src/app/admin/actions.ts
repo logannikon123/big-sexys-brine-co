@@ -600,6 +600,19 @@ export async function createGalleryImage(data: {
   revalidateGallery();
 }
 
+/** Change a gallery photo's caption, which also describes it for screen readers. */
+export async function updateGalleryCaption(id: number, alt: string) {
+  await requireAuthAction();
+  const supabase = await createClient();
+  const caption = alt.trim().slice(0, 200);
+  const { error } = await supabase
+    .from("gallery_images")
+    .update({ alt: caption || null })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidateGallery();
+}
+
 export async function updateGalleryOrder(items: { id: number; sort_order: number }[]) {
   await requireAuthAction();
   const supabase = await createClient();
