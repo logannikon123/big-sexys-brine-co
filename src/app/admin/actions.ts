@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { requireAuthAction } from "@/lib/supabase/auth-guard";
+import { removeGalleryFile } from "@/lib/gallery-file";
 import { revalidatePath } from "next/cache";
 import { revalidateTag } from "next/cache";
 import { storeSettingsSchema, type StoreSettings } from "@/lib/store-settings";
@@ -612,10 +613,21 @@ export async function updateGalleryOrder(items: { id: number; sort_order: number
   revalidateGallery();
 }
 
+/** Delete a gallery photo, and its file in Storage when nothing else uses it. */
 export async function deleteGalleryImage(id: number) {
   await requireAuthAction();
   const supabase = await createClient();
-  const { error } = await supabase.from("gallery_images").delete().eq("id", id);
+  const { data: rows, error } = await supabase
+    .from("gallery_images")
+    .delete()
+    .eq("id", id)
+    .select("url");
   if (error) throw new Error(error.message);
+
+  const url = rows?.[0]?.url as string | undefined;
+  if (url) {
+    const result = await removeGalleryFile(supabase, url, process.env.NEXT_PUBLIC_SUPABASE_URL);
+    if (result === "failed") console.error(`Gallery photo ${id} deleted, but its file stayed in Storage: ${url}`);
+  }
   revalidateGallery();
 }
