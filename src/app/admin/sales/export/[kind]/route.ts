@@ -5,7 +5,7 @@
  * Both take the same choices as the page (?range=, ?tests=1, sorting).
  *
  * The files hold customer names and emails, so this checks for a signed-in
- * admin before it reads anything. The middleware checks too.
+ * admin before it reads anything. The proxy (src/proxy.ts) checks too.
  */
 
 import { createClient } from "@/lib/supabase/server";
