@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { createGalleryImage, deleteGalleryImage } from "@/app/admin/actions";
 import { createClient } from "@/lib/supabase/client";
+import { SHRINKABLE_TYPES } from "@/lib/shrink-image";
+import { uploadShrunkImage } from "@/lib/upload-image";
 import { toast } from "sonner";
 import { Upload, Trash2, X } from "lucide-react";
 import Image from "next/image";
@@ -39,18 +41,7 @@ export function GalleryManager({ images }: GalleryManagerProps) {
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const ext = file.name.split(".").pop();
-        const fileName = `gallery/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-
-        const { error: uploadError } = await supabase.storage
-          .from("images")
-          .upload(fileName, file);
-
-        if (uploadError) throw uploadError;
-
-        const {
-          data: { publicUrl },
-        } = supabase.storage.from("images").getPublicUrl(fileName);
+        const { publicUrl } = await uploadShrunkImage(supabase, file, "gallery");
 
         await createGalleryImage({
           url: publicUrl,
@@ -63,7 +54,7 @@ export function GalleryManager({ images }: GalleryManagerProps) {
       router.refresh();
     } catch (err) {
       console.error(err);
-      toast.error("Upload failed");
+      toast.error(err instanceof Error ? err.message : "Upload failed");
     } finally {
       setUploading(false);
     }
@@ -105,7 +96,7 @@ export function GalleryManager({ images }: GalleryManagerProps) {
           {uploading ? "Uploading..." : "Upload Images"}
           <input
             type="file"
-            accept="image/*"
+            accept={SHRINKABLE_TYPES.join(",")}
             multiple
             onChange={handleUpload}
             className="hidden"

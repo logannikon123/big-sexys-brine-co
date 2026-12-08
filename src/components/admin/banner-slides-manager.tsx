@@ -10,7 +10,8 @@ import { Select } from "@/components/ui/select";
 import { SortableList } from "@/components/admin/sortable-list";
 import { DeleteButton } from "@/components/admin/delete-button";
 import { createClient } from "@/lib/supabase/client";
-import { SHRINKABLE_TYPES, shrinkImage } from "@/lib/shrink-image";
+import { SHRINKABLE_TYPES } from "@/lib/shrink-image";
+import { uploadShrunkImage } from "@/lib/upload-image";
 import {
   MAX_SLIDES,
   type BannerProduct,
@@ -84,15 +85,7 @@ export function BannerSlidesManager({ slides, onChange, products }: BannerSlides
     for (const [i, file] of files.entries()) {
       setUploading(`Shrinking and uploading photo ${i + 1} of ${files.length}...`);
       try {
-        const small = await shrinkImage(file);
-        const path = `banner/${Date.now()}-${Math.random().toString(36).slice(2)}.${small.extension}`;
-        const { error: uploadError } = await supabase.storage
-          .from("images")
-          .upload(path, small.blob, { contentType: small.blob.type });
-        if (uploadError) throw new Error(`Upload failed: ${uploadError.message}`);
-        const {
-          data: { publicUrl },
-        } = supabase.storage.from("images").getPublicUrl(path);
+        const { path, publicUrl } = await uploadShrunkImage(supabase, file, "banner");
 
         const result = await addBannerSlide({ url: publicUrl, alt: altFromFileName(file.name) });
         if (result.error || !result.slide) {

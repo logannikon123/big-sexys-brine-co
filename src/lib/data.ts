@@ -4,6 +4,7 @@ import type { Product, ProductImage, Event, ClassInfo, Testimonial, RetailLocati
 import type { StoreSettings } from "@/lib/store-settings";
 import { isEventUpcoming } from "@/lib/event-dates";
 import { isOutOfStock } from "@/lib/stock";
+import { DATA_CACHE_SECONDS, errorMessage } from "@/lib/cache";
 
 // Fallback to JSON files if Supabase is not configured
 const useSupabase = !!process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -11,6 +12,13 @@ const useSupabase = !!process.env.NEXT_PUBLIC_SUPABASE_URL;
 // Use a direct Supabase client (no cookies) for data fetching.
 // This avoids the "cookies was called outside a request scope" error
 // during static generation (generateStaticParams / generateMetadata).
+//
+// How caching works here: each read below is saved for a day
+// (DATA_CACHE_SECONDS) under a tag, and admin saves and orders clear the tag.
+// A read that fails throws instead of returning an empty list. Then nothing
+// bad is saved: the site keeps showing the last good copy, and a page that
+// was being rebuilt keeps its old version on Vercel's CDN. Before this, a
+// Supabase outage saved an empty product list and pages showed no jars.
 function getSupabase() {
   return createSupabaseClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -25,16 +33,18 @@ const _getProductsUncached = async (): Promise<Product[]> => {
     return data as Product[];
   }
   const supabase = getSupabase();
-  const { data } = await supabase.from("products").select("*").order("sort_order");
+  const { data, error } = await supabase.from("products").select("*").order("sort_order");
+  if (error) throw new Error(`Couldn't read products: ${error.message}`);
   const products = (data ?? []).map(mapProduct);
   // Fetch all product images in one query
   const productIds = products.map((p) => p.id);
   if (productIds.length > 0) {
-    const { data: allImages } = await supabase
+    const { data: allImages, error: imagesError } = await supabase
       .from("product_images")
       .select("*")
       .in("product_id", productIds)
       .order("sort_order");
+    if (imagesError) throw new Error(`Couldn't read product photos: ${imagesError.message}`);
     if (allImages) {
       const imagesByProduct = new Map<number, ProductImage[]>();
       for (const img of allImages) {
@@ -59,7 +69,7 @@ const _getProductsUncached = async (): Promise<Product[]> => {
 export const getProducts = unstable_cache(
   _getProductsUncached,
   ["products-all"],
-  { tags: ["products", "product-images"], revalidate: 60 }
+  { tags: ["products", "product-images"], revalidate: DATA_CACHE_SECONDS }
 );
 
 const _getProductBySlugUncached = async (
@@ -70,19 +80,23 @@ const _getProductBySlugUncached = async (
     return (data as Product[]).find((p) => p.slug === slug);
   }
   const supabase = getSupabase();
-  const { data } = await supabase
+  // maybeSingle: no product with this slug is a normal answer (a 404 page),
+  // not an error.
+  const { data, error } = await supabase
     .from("products")
     .select("*")
     .eq("slug", slug)
-    .single();
+    .maybeSingle();
+  if (error) throw new Error(`Couldn't read product "${slug}": ${error.message}`);
   if (!data) return undefined;
   const product = mapProduct(data);
   // Fetch product images
-  const { data: images } = await supabase
+  const { data: images, error: imagesError } = await supabase
     .from("product_images")
     .select("*")
     .eq("product_id", product.id)
     .order("sort_order");
+  if (imagesError) throw new Error(`Couldn't read photos for "${slug}": ${imagesError.message}`);
   if (images && images.length > 0) {
     product.images = images.map((img: Record<string, unknown>) => ({
       id: img.id as number,
@@ -99,7 +113,7 @@ export async function getProductBySlug(slug: string): Promise<Product | undefine
   const cachedFn = unstable_cache(
     () => _getProductBySlugUncached(slug),
     [`product-${slug}`],
-    { tags: ["products", "product-images"], revalidate: 60 }
+    { tags: ["products", "product-images"], revalidate: DATA_CACHE_SECONDS }
   );
   return cachedFn();
 }
@@ -110,43 +124,20 @@ const _getFeaturedProductsUncached = async (): Promise<Product[]> => {
     return (data as Product[]).filter((p) => p.featured);
   }
   const supabase = getSupabase();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("products")
     .select("*")
     .eq("featured", true)
     .order("sort_order");
+  if (error) throw new Error(`Couldn't read featured products: ${error.message}`);
   return (data ?? []).map(mapProduct);
 };
 
 export const getFeaturedProducts = unstable_cache(
   _getFeaturedProductsUncached,
   ["products-featured"],
-  { tags: ["products"], revalidate: 60 }
+  { tags: ["products"], revalidate: DATA_CACHE_SECONDS }
 );
-
-export async function getProductsByCategory(
-  category: string
-): Promise<Product[]> {
-  if (category === "All") return getProducts();
-  const cachedFn = unstable_cache(
-    async () => {
-      if (!useSupabase) {
-        const data = (await import("@/content/products.json")).default;
-        return (data as Product[]).filter((p) => p.category === category);
-      }
-      const supabase = getSupabase();
-      const { data } = await supabase
-        .from("products")
-        .select("*")
-        .eq("category", category)
-        .order("sort_order");
-      return (data ?? []).map(mapProduct);
-    },
-    [`products-category-${category}`],
-    { tags: ["products"], revalidate: 60 }
-  );
-  return cachedFn();
-}
 
 const _getProductCategoriesUncached = async (): Promise<string[]> => {
   if (!useSupabase) {
@@ -155,56 +146,19 @@ const _getProductCategoriesUncached = async (): Promise<string[]> => {
     return ["All", ...Array.from(categories)];
   }
   const supabase = getSupabase();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("categories")
     .select("name")
     .order("sort_order");
+  if (error) throw new Error(`Couldn't read categories: ${error.message}`);
   return ["All", ...(data ?? []).map((c: { name: string }) => c.name)];
 };
 
 export const getProductCategories = unstable_cache(
   _getProductCategoriesUncached,
   ["product-categories"],
-  { tags: ["products"], revalidate: 60 }
+  { tags: ["products"], revalidate: DATA_CACHE_SECONDS }
 );
-
-export async function getProductsByCategories(
-  categoryName: string
-): Promise<Product[]> {
-  if (categoryName === "All") return getProducts();
-  const cachedFn = unstable_cache(
-    async () => {
-      if (!useSupabase) {
-        const data = (await import("@/content/products.json")).default;
-        return (data as Product[]).filter((p) => p.category === categoryName);
-      }
-      const supabase = getSupabase();
-      // Get category id
-      const { data: cat } = await supabase
-        .from("categories")
-        .select("id")
-        .eq("name", categoryName)
-        .single();
-      if (!cat) return [];
-      // Get product ids in this category
-      const { data: pcs } = await supabase
-        .from("product_categories")
-        .select("product_id")
-        .eq("category_id", cat.id);
-      if (!pcs || pcs.length === 0) return [];
-      const productIds = pcs.map((pc: { product_id: number }) => pc.product_id);
-      const { data } = await supabase
-        .from("products")
-        .select("*")
-        .in("id", productIds)
-        .order("sort_order");
-      return (data ?? []).map(mapProduct);
-    },
-    [`products-by-categories-${categoryName}`],
-    { tags: ["products"], revalidate: 60 }
-  );
-  return cachedFn();
-}
 
 // Events
 const _getEventsUncached = async (): Promise<Event[]> => {
@@ -215,21 +169,22 @@ const _getEventsUncached = async (): Promise<Event[]> => {
     );
   }
   const supabase = getSupabase();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("events")
     .select("*")
     .order("sort_order");
+  if (error) throw new Error(`Couldn't read events: ${error.message}`);
   return (data ?? []) as Event[];
 };
 
 export const getEvents = unstable_cache(_getEventsUncached, ["events-all"], {
   tags: ["events"],
-  revalidate: 60,
+  revalidate: DATA_CACHE_SECONDS,
 });
 
 // Retail locations: stores that carry the jars. Only visible ones, in the
-// admin's order. A failed read returns none, so the Find Us page still shows
-// its events.
+// admin's order. A failed read shows the last good list, or none if there
+// isn't one, so the Find Us page still shows its events.
 const _getRetailLocationsUncached = async (): Promise<RetailLocation[]> => {
   if (!useSupabase) {
     const data = (await import("@/content/retail-locations.json")).default;
@@ -243,18 +198,24 @@ const _getRetailLocationsUncached = async (): Promise<RetailLocation[]> => {
     .select("*")
     .eq("is_visible", true)
     .order("sort_order");
-  if (error) {
-    console.error("Couldn't read retail locations:", error.message);
-    return [];
-  }
+  if (error) throw new Error(`Couldn't read retail locations: ${error.message}`);
   return (data ?? []) as RetailLocation[];
 };
 
-export const getRetailLocations = unstable_cache(
+const getRetailLocationsCached = unstable_cache(
   _getRetailLocationsUncached,
   ["retail-locations-visible"],
-  { tags: ["retail-locations"], revalidate: 60 }
+  { tags: ["retail-locations"], revalidate: DATA_CACHE_SECONDS }
 );
+
+export async function getRetailLocations(): Promise<RetailLocation[]> {
+  try {
+    return await getRetailLocationsCached();
+  } catch (error) {
+    console.error(errorMessage(error));
+    return [];
+  }
+}
 
 // An event stays upcoming through its last day (end_date, or date for a
 // one-day event) in Colorado. See src/lib/event-dates.ts.
@@ -277,11 +238,12 @@ const _getClassInfoUncached = async (): Promise<ClassInfo> => {
     return data as ClassInfo;
   }
   const supabase = getSupabase();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("class_info")
     .select("*")
     .eq("id", 1)
-    .single();
+    .maybeSingle();
+  if (error) throw new Error(`Couldn't read class info: ${error.message}`);
   if (!data) {
     const fallback = (await import("@/content/class.json")).default;
     return fallback as ClassInfo;
@@ -300,7 +262,7 @@ const _getClassInfoUncached = async (): Promise<ClassInfo> => {
 export const getClassInfo = unstable_cache(
   _getClassInfoUncached,
   ["class-info"],
-  { tags: ["class-info"], revalidate: 60 }
+  { tags: ["class-info"], revalidate: DATA_CACHE_SECONDS }
 );
 
 // Testimonials
@@ -310,17 +272,18 @@ const _getTestimonialsUncached = async (): Promise<Testimonial[]> => {
     return data as Testimonial[];
   }
   const supabase = getSupabase();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("testimonials")
     .select("*")
     .order("sort_order");
+  if (error) throw new Error(`Couldn't read testimonials: ${error.message}`);
   return (data ?? []) as Testimonial[];
 };
 
 export const getTestimonials = unstable_cache(
   _getTestimonialsUncached,
   ["testimonials-all"],
-  { tags: ["testimonials"], revalidate: 60 }
+  { tags: ["testimonials"], revalidate: DATA_CACHE_SECONDS }
 );
 
 // Store settings
@@ -350,13 +313,14 @@ export type PublicStoreSettings = Pick<
 const _getStoreSettingsUncached = async (): Promise<PublicStoreSettings | null> => {
   if (!useSupabase) return null;
   const supabase = getSupabase();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("store_settings")
     .select(
       "orders_open, pickup_enabled, delivery_enabled, shipping_enabled, jars_per_box, packing_fee_per_box_cents, delivery_min_order_cents, delivery_standard_hours, rush_fee_cents, shipping_states, delivery_max_miles, delivery_step_miles, delivery_fee_per_step_cents, free_delivery_enabled, free_delivery_max_miles, free_delivery_min_order_cents, shipping_fallback_per_box_cents, shipping_cushion_per_box_cents"
     )
     .eq("id", 1)
     .maybeSingle();
+  if (error) throw new Error(`Couldn't read store settings: ${error.message}`);
   if (!data) return null;
   // Postgres NUMERIC columns arrive as strings, like "24.0".
   const milesOrNull = (value: unknown) => (value === null || value === undefined ? null : Number(value));
@@ -368,12 +332,26 @@ const _getStoreSettingsUncached = async (): Promise<PublicStoreSettings | null> 
   } as PublicStoreSettings;
 };
 
-/** Store settings, or null if they can't be read. Saving them in the admin clears this cache. */
-export const getStoreSettings = unstable_cache(
+const getStoreSettingsCached = unstable_cache(
   _getStoreSettingsUncached,
   ["store-settings"],
-  { tags: ["store-settings"], revalidate: 60 }
+  { tags: ["store-settings"], revalidate: DATA_CACHE_SECONDS }
 );
+
+/**
+ * Store settings, or null if they can't be read. A failed read shows the last
+ * good settings, or null (ordering hidden) if there are none. Every public
+ * page reads these, so a failure must not break the page. Saving them in the
+ * admin clears this cache.
+ */
+export async function getStoreSettings(): Promise<PublicStoreSettings | null> {
+  try {
+    return await getStoreSettingsCached();
+  } catch (error) {
+    console.error(errorMessage(error));
+    return null;
+  }
+}
 
 /**
  * True when customers can add jars to a cart: the admin has opened the

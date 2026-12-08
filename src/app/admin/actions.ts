@@ -71,6 +71,7 @@ export async function clearAllCache() {
   revalidateTag("class-info", { expire: 0 });
   revalidateTag("gallery", { expire: 0 });
   revalidateTag("home-banner", { expire: 0 });
+  revalidateTag("store-settings", { expire: 0 });
   // Full route tree — nukes route cache for public + admin
   revalidatePath("/", "layout");
   revalidatePath("/admin", "layout");

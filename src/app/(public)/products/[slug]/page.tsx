@@ -16,10 +16,11 @@ import type { Metadata } from "next";
 import { toPlainText } from "@/lib/plain-text";
 import { CottageFoodNotice } from "@/components/legal/CottageFoodNotice";
 import { fewLeft } from "@/lib/stock";
+import { cdnImageUrl } from "@/lib/image-url";
 
-// Revalidate every 60 seconds — ensures revalidatePath() from admin
-// actions actually busts the edge cache for these pages.
-export const revalidate = 60;
+// Admin saves and orders clear these pages at once (by tag), so the daily
+// rebuild is only a backstop. Between changes, Vercel's CDN serves them.
+export const revalidate = 86400;
 
 export async function generateStaticParams() {
   const products = await getProducts();
@@ -44,7 +45,9 @@ export async function generateMetadata({
     openGraph: {
       title: `${product.name} | Big Sexy's Brine Co.`,
       description,
-      images: [{ url: product.image }],
+      // A resized copy from Vercel's CDN, not the full-size original from
+      // Supabase that every link preview would otherwise download.
+      images: [{ url: cdnImageUrl(product.image) }],
     },
   };
 }

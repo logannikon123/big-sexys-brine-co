@@ -15,9 +15,9 @@ import { getStoreSettings, type PublicStoreSettings } from "@/lib/data";
 import { formatPriceShort } from "@/lib/utils";
 import type { Metadata } from "next";
 
-// Read Store settings again at least once a minute, so a fee change in the
-// admin shows here soon after.
-export const revalidate = 60;
+// Saving Store settings in the admin clears this page at once, so the daily
+// rebuild is only a backstop.
+export const revalidate = 86400;
 
 const description =
   "How to get your jars from Big Sexy's Brine Co.: pickup in Lakewood, local delivery in the Denver metro area, or shipping to Colorado addresses only.";

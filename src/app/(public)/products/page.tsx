@@ -4,7 +4,9 @@ import { getProducts, getProductCategories } from "@/lib/data";
 import { Badge } from "@/components/ui/badge";
 import type { Metadata } from "next";
 
-export const revalidate = 60;
+// Admin saves and orders clear this page at once (by tag), so the daily
+// rebuild is only a backstop. Between changes, Vercel's CDN serves it.
+export const revalidate = 86400;
 
 export const metadata: Metadata = {
   title: "The Lineup",

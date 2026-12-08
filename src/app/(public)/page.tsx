@@ -13,6 +13,9 @@ import { getHomeBanner } from "@/lib/home-banner-server";
 import { isBannerShowing, pickNextEvent, resolveBanner } from "@/lib/home-banner";
 import { formatEventDay } from "@/lib/event-dates";
 
+// Rebuild about once a minute so the banner's start and stop times and the
+// "Next event" card move on by themselves. A rebuild reads the saved data
+// (src/lib/data.ts), not Supabase, so it costs no Supabase bandwidth.
 export const revalidate = 60;
 
 export default async function HomePage() {
