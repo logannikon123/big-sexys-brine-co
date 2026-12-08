@@ -2,8 +2,8 @@
  * CSV download of the tax report: /admin/sales/tax/export, with the same
  * ?period= and &refunds= choices as the page.
  *
- * Checks for a signed-in admin before it reads anything. The middleware
- * checks too.
+ * Checks for a signed-in admin before it reads anything. The proxy
+ * (src/proxy.ts) checks too.
  */
 
 import { createClient } from "@/lib/supabase/server";

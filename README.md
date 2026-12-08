@@ -194,7 +194,7 @@ big-sexys-brine-co/
 │   │   │       ├── page.tsx             # /products — product catalog with filters
 │   │   │       └── [slug]/page.tsx      # /products/spicy-pickles — dynamic product page
 │   │   │
-│   │   ├── admin/                       # ADMIN DASHBOARD (protected by middleware)
+│   │   ├── admin/                       # ADMIN DASHBOARD (protected by the proxy)
 │   │   │   ├── layout.tsx               # Admin layout with sidebar navigation
 │   │   │   ├── page.tsx                 # /admin — dashboard with stats overview
 │   │   │   ├── login/page.tsx           # /admin/login — email/password login form
@@ -245,7 +245,7 @@ big-sexys-brine-co/
 │   ├── types/
 │   │   └── index.ts                     # TypeScript interfaces (Product, Event, ClassInfo, etc.)
 │   │
-│   └── middleware.ts                    # Next.js middleware — protects /admin/* routes
+│   └── proxy.ts                         # Next.js proxy (formerly middleware): protects /admin/* routes
 │
 ├── supabase/                            # Database configuration
 │   ├── schema.sql                       # Full database schema (tables, RLS policies, indexes)
@@ -652,7 +652,7 @@ How the login system protects the admin dashboard:
 ```mermaid
 sequenceDiagram
     participant Browser
-    participant MW as Middleware (middleware.ts)
+    participant MW as Proxy (proxy.ts)
     participant Auth as Supabase Auth
     participant Login as /admin/login Page
     participant Dashboard as /admin Dashboard
@@ -672,7 +672,7 @@ sequenceDiagram
 
 **How this works in the code:**
 
-1. `src/middleware.ts` intercepts every request to `/admin/*` URLs
+1. `src/proxy.ts` intercepts every request to `/admin/*` URLs
 2. It calls `updateSession()` from `src/lib/supabase/middleware.ts`, which checks if the user has a valid session cookie
 3. If no valid session, the user is redirected to `/admin/login`
 4. The login page (`src/app/admin/login/page.tsx`) is a client component with an email/password form
@@ -1112,7 +1112,7 @@ To change a font, update the import and variable name in `layout.tsx`.
 | Modify the database structure | `supabase/schema.sql` (and run in Supabase SQL Editor) |
 | Change global styles, colors, or theme | `src/app/globals.css` |
 | Change fonts or site-wide metadata | `src/app/layout.tsx` |
-| Change which routes are protected | `src/middleware.ts` |
+| Change which routes are protected | `src/proxy.ts` |
 | Modify the public page layout (header/footer) | `src/app/(public)/layout.tsx` |
 | Configure Next.js settings (image domains, etc.) | `next.config.ts` |
 | Change how shadcn/ui generates components | `components.json` |
@@ -1133,7 +1133,7 @@ To change a font, update the import and variable name in `layout.tsx`.
 | `pnpm build` fails | TypeScript or lint errors in the code | Read the error message in the terminal. It will tell you the exact file and line number. Fix the error and try again. |
 | Changes do not appear on the live site | The cache has not been revalidated | Admin actions automatically clear the cache. For manual fixes: redeploy from the Vercel dashboard (Deployments → Redeploy). |
 | `Module not found: Can't resolve '@/...'` | The `@/` path alias is not configured | Check `tsconfig.json` — it should have `"@/*": ["./src/*"]` under `compilerOptions.paths`. |
-| Admin pages return 404 after deploy | Middleware is not matching the route | Check `src/middleware.ts` — the `config.matcher` should include `/admin/:path*`. |
+| Admin pages return 404 after deploy | The proxy is not matching the route | Check `src/proxy.ts`: the `config.matcher` should include `/admin/:path*`. |
 | Login page keeps redirecting back to itself | Supabase project URL or keys are wrong | Double-check all three Supabase env vars in `.env.local`. The URL should start with `https://`. |
 
 ### How to Debug
