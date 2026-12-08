@@ -1133,7 +1133,7 @@ To change a font, update the import and variable name in `layout.tsx`.
 | `pnpm build` fails | TypeScript or lint errors in the code | Read the error message in the terminal. It will tell you the exact file and line number. Fix the error and try again. |
 | Changes do not appear on the live site | The cache has not been revalidated | Admin actions automatically clear the cache. For manual fixes: redeploy from the Vercel dashboard (Deployments → Redeploy). |
 | `Module not found: Can't resolve '@/...'` | The `@/` path alias is not configured | Check `tsconfig.json` — it should have `"@/*": ["./src/*"]` under `compilerOptions.paths`. |
-| Admin pages return 404 after deploy | The proxy is not matching the route | Check `src/proxy.ts` — the `config.matcher` should include `/admin/:path*`. |
+| Admin pages return 404 after deploy | The proxy is not matching the route | Check `src/proxy.ts`: the `config.matcher` should include `/admin/:path*`. |
 | Login page keeps redirecting back to itself | Supabase project URL or keys are wrong | Double-check all three Supabase env vars in `.env.local`. The URL should start with `https://`. |
 
 ### How to Debug
